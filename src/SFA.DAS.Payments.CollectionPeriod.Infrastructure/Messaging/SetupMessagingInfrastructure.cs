@@ -6,7 +6,6 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Azure.Identity;
-using Azure.Messaging.ServiceBus.Administration;
 
 namespace SFA.DAS.Payments.CollectionPeriod.Infrastructure.Messaging
 {
@@ -14,11 +13,16 @@ namespace SFA.DAS.Payments.CollectionPeriod.Infrastructure.Messaging
     {
         private readonly ILogger<SetupMessagingInfrastructure> _logger;
         private readonly IConfiguration _configuration;
+        private readonly Func<string, ServiceBusAdministrationClient> _administrationClientFactory;
 
-        public SetupMessagingInfrastructure(ILogger<SetupMessagingInfrastructure> logger, IConfiguration configuration)
+        public SetupMessagingInfrastructure(
+            ILogger<SetupMessagingInfrastructure> logger,
+            IConfiguration configuration,
+            Func<string, ServiceBusAdministrationClient> administrationClientFactory)
         {
             _logger = logger;
             _configuration = configuration;
+            _administrationClientFactory = administrationClientFactory;
         }
 
         public async Task InitialiseCollectionPeriodQueue(ServiceBusAdministrationClient adminClient, string queueName)
@@ -107,23 +111,35 @@ namespace SFA.DAS.Payments.CollectionPeriod.Infrastructure.Messaging
                     _logger.LogWarning($"Subscription '{subscriptionName}' on topic '{topicName}' does not exist. Cannot create filter.");
                     return;
                 }
-
+                
                 var ruleName = "PeriodEndStoppedEvent";
 
                 if (await adminClient.RuleExistsAsync(topicName, subscriptionName, ruleName, CancellationToken.None))
                 {
                     _logger.LogInformation($"Rule '{ruleName}' already exists on subscription '{subscriptionName}', skipping rule creation.");
-                    return;
+                }
+                else
+                {
+                    var ruleOptions = new CreateRuleOptions(ruleName)
+                    {
+                        Filter = new SqlRuleFilter(
+                            "[NServiceBus.EnclosedMessageTypes] LIKE '%SFA.DAS.Payments.PeriodEnd.Messages.Events.PeriodEndStoppedEvent%'")
+                    };
+
+                    await adminClient.CreateRuleAsync(topicName, subscriptionName, ruleOptions, CancellationToken.None);
+
+                    _logger.LogInformation(
+                        $"Rule '{ruleName}' with filter '{ruleOptions.Filter}' created on subscription '{subscriptionName}'.");
                 }
 
-                var ruleOptions = new CreateRuleOptions(ruleName)
+                var defaultRuleName = "$Default";
+
+                if (await adminClient.RuleExistsAsync(topicName, subscriptionName, defaultRuleName, CancellationToken.None))
                 {
-                    Filter = new SqlRuleFilter("[NServiceBus.EnclosedMessageTypes] LIKE '%SFA.DAS.Payments.PeriodEnd.Messages.Events.PeriodEndStoppedEvent%'")
-                };
+                    await adminClient.DeleteRuleAsync(topicName, subscriptionName, defaultRuleName, CancellationToken.None);
 
-                await adminClient.CreateRuleAsync(topicName, subscriptionName, ruleOptions, CancellationToken.None);
-
-                _logger.LogInformation($"Rule '{ruleName}' with filter '{ruleOptions.Filter}' created on subscription '{subscriptionName}'.");
+                    _logger.LogInformation($"Rule '{defaultRuleName}' deleted from subscription '{subscriptionName}'.");
+                }
             }
             catch (Exception ex)
             {
@@ -150,7 +166,7 @@ namespace SFA.DAS.Payments.CollectionPeriod.Infrastructure.Messaging
                 return;
             }
 
-            var administrationClient = new ServiceBusAdministrationClient(serviceBusNamespace, new DefaultAzureCredential());
+            var administrationClient = _administrationClientFactory(serviceBusNamespace);
 
             await InitialiseCollectionPeriodQueue(administrationClient, queueName);
             await InitialiseCollectionPeriodSubscription(administrationClient, topicName, subscriptionName, queueName);

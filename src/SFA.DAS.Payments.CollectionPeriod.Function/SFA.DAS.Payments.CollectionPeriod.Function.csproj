@@ -27,6 +27,8 @@
     <PackageReference Include="Microsoft.Identity.Web" Version="4.9.0" />
     <PackageReference Include="SFA.DAS.Payments.PeriodEnd.Messages" Version="0.1.59" />
     <PackageReference Include="SFA.DAS.Payments.Application" Version="2.6.0-prerelease-9" />
+    <PackageReference Include="Azure.Messaging.ServiceBus" Version="7.20.1" />
+    <PackageReference Include="Azure.Identity" Version="1.21.0" />
   </ItemGroup>
 
   <ItemGroup>
