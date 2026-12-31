@@ -1,4 +1,5 @@
-﻿using Microsoft.Azure.Functions.Worker;
+﻿using Azure.Messaging.ServiceBus.Administration;
+using Microsoft.Azure.Functions.Worker;
 using Microsoft.Azure.Functions.Worker.Builder;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -14,6 +15,7 @@ using SFA.DAS.Payments.CollectionPeriod.Application.Repositories;
 using SFA.DAS.Payments.CollectionPeriod.Application.Services;
 using SFA.DAS.Payments.CollectionPeriod.Application.Validators;
 using SFA.DAS.Payments.CollectionPeriod.Infrastructure.Messaging;
+using Azure.Identity;
 
 var builder = FunctionsApplication.CreateBuilder(args);
 
@@ -87,7 +89,11 @@ builder.Services.AddScoped<ISyncCollectionPeriodMapper, SyncCollectionPeriodMapp
 builder.Services.AddScoped<ISyncCollectionPeriodsProcessor, SyncCollectionPeriodsFunctionProcessor>();
 builder.Services.AddScoped<IPeriodEndStoppedEventHandler, PeriodEndStoppedEventHandler>();
 builder.Services.AddScoped<IPeriodEndRepository, PeriodEndRepository>();
-
+builder.Services.AddSingleton<Func<string, ServiceBusAdministrationClient>>(
+    _ => serviceBusNamespace =>
+        new ServiceBusAdministrationClient(
+            serviceBusNamespace,
+            new DefaultAzureCredential()));
 builder.Services.AddHostedService<SetupMessagingInfrastructure>();
 
 builder.Build().Run();
